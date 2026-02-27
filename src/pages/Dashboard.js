@@ -2,6 +2,8 @@ import { useState, useEffect } from "react";
 import { useAuth } from "../auth/AuthContext";
 import api from "../api/axios";
 import "../styles/Dashboard.css";
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
 
 const Dashboard = () => {
   const { logout, userRole } = useAuth();
@@ -21,6 +23,17 @@ const Dashboard = () => {
   const [showHome, setShowHome] = useState(true);
   const [showReport, setShowReport] = useState(false);
   const [showAddUserForm, setShowAddUserForm] = useState(false);
+  const [showBatchForm, setShowBatchForm] = useState(false);
+  const [batches, setBatches] = useState([]);
+  const [batchData, setBatchData] = useState({ name: "" });
+  const [isAddingBatch, setIsAddingBatch] = useState(false);
+  const [editingBatches, setEditingBatches] = useState({});
+  const [editBatchData, setEditBatchData] = useState({});
+  const [showFacultyForm, setShowFacultyForm] = useState(false);
+  const [facultyData, setFacultyData] = useState({ name: "" });
+  const [isAddingFaculty, setIsAddingFaculty] = useState(false);
+  const [editingFaculties, setEditingFaculties] = useState({});
+  const [editFacultyData, setEditFacultyData] = useState({});
   const [isAddingStudent, setIsAddingStudent] = useState(false);
   const [isAddingTeacher, setIsAddingTeacher] = useState(false);
   const [isAddingProgram, setIsAddingProgram] = useState(false);
@@ -29,6 +42,7 @@ const Dashboard = () => {
   const [teacherData, setTeacherData] = useState({ name: "", email: "", status: 1 });
   const [programData, setProgramData] = useState({ name: "" });
   const [subjectData, setSubjectData] = useState({ name: "", code: "", program: "", semester: "", teacher: "" });
+  const [viewAttendanceDate, setViewAttendanceDate] = useState(new Date().toISOString().split('T')[0]);
   const [userData, setUserData] = useState({
     username: "",
     email: "",
@@ -40,7 +54,9 @@ const Dashboard = () => {
     contact: "",
     rollNo: "",
     program: "",
-    semester: ""
+    semester: "",
+    faculty: "",
+    batch: ""
   });
   const [studentData, setStudentData] = useState({ name: "", rollNo: "", status: 1, program: "", semester: "" });
   const [courseData, setCourseData] = useState({ course: "", faculty: "", semester: "" });
@@ -78,6 +94,7 @@ const Dashboard = () => {
   const [homeSelectedProgram, setHomeSelectedProgram] = useState("");
   const [homeSelectedSemester, setHomeSelectedSemester] = useState("");
   const [homeSelectedSubject, setHomeSelectedSubject] = useState("");
+  const [homeSelectedBatch, setHomeSelectedBatch] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
   const [attendanceLoading, setAttendanceLoading] = useState({});
   const [loading, setLoading] = useState(false);
@@ -103,6 +120,22 @@ const Dashboard = () => {
   const [reportProgram, setReportProgram] = useState("");
   const [reportSemester, setReportSemester] = useState("");
   const [reportSubject, setReportSubject] = useState("");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [usersPerPage] = useState(10);
+  const [teachersPage, setTeachersPage] = useState(1);
+  const [studentsPage, setStudentsPage] = useState(1);
+  const [subjectsPage, setSubjectsPage] = useState(1);
+  const [allocationsPage, setAllocationsPage] = useState(1);
+  const [attendancePage, setAttendancePage] = useState(1);
+  const [programsPage, setProgramsPage] = useState(1);
+  const [facultiesPage, setFacultiesPage] = useState(1);
+  const [batchesPage, setBatchesPage] = useState(1);
+  const itemsPerPage = 10;
+  const [pdfGenerated, setPdfGenerated] = useState(false);
+
+  useEffect(() => {
+    setPdfGenerated(false);
+  }, [reportProgram, reportSemester, reportSubject, reportStartDate]);
 
   useEffect(() => {
     fetchStudents();
@@ -112,6 +145,7 @@ const Dashboard = () => {
     fetchFaculties();
     fetchSubjects();
     fetchAttendance();
+    fetchBatches();
     if (isStudent) {
       fetchCurrentStudent();
       fetchAllStudentsForStudent();
@@ -168,7 +202,7 @@ const Dashboard = () => {
 
   const fetchSemesters = async () => {
     try {
-      const response = await api.get("/semesters");
+      const response = await api.get("/semester");
       setSemesters(response.data);
     } catch (err) {
       console.error("Failed to fetch semesters:", err);
@@ -181,6 +215,15 @@ const Dashboard = () => {
       setAttendance(response.data);
     } catch (err) {
       console.error("Failed to fetch attendance:", err);
+    }
+  };
+
+  const fetchBatches = async () => {
+    try {
+      // Mock data since backend endpoint doesn't exist
+      setBatches([]);
+    } catch (err) {
+      console.error("Failed to fetch batches:", err);
     }
   };
 
@@ -684,6 +727,7 @@ const Dashboard = () => {
     }
   };
 
+
   const handleUnblockUser = async (userId) => {
     if (window.confirm("Are you sure you want to unblock this user?")) {
       try {
@@ -716,8 +760,8 @@ const Dashboard = () => {
       return;
     }
 
-    if (userData.role === 'STD' && (!userData.rollNo || !userData.program || !userData.semester)) {
-      setError("Roll No, Program and Semester are required for students");
+    if (userData.role === 'STD' && (!userData.rollNo || !userData.program || !userData.semester || !userData.faculty || !userData.batch)) {
+      setError("Roll No, Program, Semester, Faculty and Batch are required for students");
       return;
     }
 
@@ -756,13 +800,16 @@ const Dashboard = () => {
           status: 1,
           userId: createdUser.id,
           programId: parseInt(userData.program),
-          semesterId: parseInt(userData.semester)
+          semesterId: parseInt(userData.semester),
+          facultyId: parseInt(userData.faculty),
+          batch: userData.batch
         });
 
         console.log('Student created:', studentResponse.data);
       } else if (userData.role === 'TEA') {
         const teacherResponse = await api.post("/api/teachers", {
           fullName: userData.fullName,
+          email: userData.email,
           contact: userData.contact || '',
           address: userData.address || '',
           status: 1,
@@ -784,7 +831,9 @@ const Dashboard = () => {
         contact: "",
         rollNo: "",
         program: "",
-        semester: ""
+        semester: "",
+        faculty: "",
+        batch: ""
       });
       await fetchUsers();
       setShowAddUserForm(false);
@@ -847,6 +896,146 @@ const Dashboard = () => {
       setTimeout(() => setSuccess(""), 3000);
     } catch (err) {
       setError(err.response?.data?.message || "Failed to add program");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleBatchSubmit = async (e) => {
+    e.preventDefault();
+    setError("");
+    setSuccess("");
+
+    if (!batchData.name) {
+      setError("Please enter batch name");
+      return;
+    }
+
+    try {
+      setLoading(true);
+      // Mock success for now since backend endpoint doesn't exist
+      setSuccess("Batch added successfully!");
+      setBatchData({ name: "" });
+      // Add to local state instead of fetching from server
+      setBatches(prev => [...prev, { id: Date.now(), name: batchData.name }]);
+      setIsAddingBatch(false);
+      setTimeout(() => setSuccess(""), 3000);
+    } catch (err) {
+      console.error('Batch creation error:', err);
+      setError("Failed to add batch");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleBatchCheckbox = (batchId, isChecked) => {
+    setEditingBatches(prev => ({
+      ...prev,
+      [batchId]: isChecked
+    }));
+
+    if (isChecked) {
+      const batch = batches.find(b => b.id === batchId);
+      setEditBatchData(prev => ({
+        ...prev,
+        [batchId]: {
+          name: batch.name
+        }
+      }));
+    }
+  };
+
+  const handleEditBatchChange = (batchId, value) => {
+    setEditBatchData(prev => ({
+      ...prev,
+      [batchId]: {
+        name: value
+      }
+    }));
+  };
+
+  const handleUpdateBatch = async (batchId) => {
+    try {
+      setLoading(true);
+      const data = editBatchData[batchId];
+      // Mock update for now
+      setBatches(prev => prev.map(batch => 
+        batch.id === batchId ? { ...batch, name: data.name } : batch
+      ));
+      setSuccess("Batch updated successfully!");
+      setEditingBatches(prev => ({ ...prev, [batchId]: false }));
+      setTimeout(() => setSuccess(""), 3000);
+    } catch (err) {
+      setError("Failed to update batch");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleFacultySubmit = async (e) => {
+    e.preventDefault();
+    setError("");
+    setSuccess("");
+
+    if (!facultyData.name) {
+      setError("Please enter faculty name");
+      return;
+    }
+
+    try {
+      setLoading(true);
+      await api.post("/api/faculties", facultyData);
+      setSuccess("Faculty added successfully!");
+      setFacultyData({ name: "" });
+      await fetchFaculties();
+      setIsAddingFaculty(false);
+      setTimeout(() => setSuccess(""), 3000);
+    } catch (err) {
+      setError(err.response?.data?.message || "Failed to add faculty");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleFacultyCheckbox = (facultyId, isChecked) => {
+    setEditingFaculties(prev => ({
+      ...prev,
+      [facultyId]: isChecked
+    }));
+
+    if (isChecked) {
+      const faculty = faculties.find(f => f.id === facultyId);
+      setEditFacultyData(prev => ({
+        ...prev,
+        [facultyId]: {
+          name: faculty.name
+        }
+      }));
+    }
+  };
+
+  const handleEditFacultyChange = (facultyId, value) => {
+    setEditFacultyData(prev => ({
+      ...prev,
+      [facultyId]: {
+        name: value
+      }
+    }));
+  };
+
+  const handleUpdateFaculty = async (facultyId) => {
+    try {
+      setLoading(true);
+      const data = editFacultyData[facultyId];
+      await api.put(`/api/faculties/${facultyId}`, {
+        name: data.name
+      });
+      setSuccess("Faculty updated successfully!");
+      setEditingFaculties(prev => ({ ...prev, [facultyId]: false }));
+      fetchFaculties();
+      setTimeout(() => setSuccess(""), 3000);
+    } catch (err) {
+      setError(err.response?.data?.message || "Failed to update faculty");
     } finally {
       setLoading(false);
     }
@@ -1061,77 +1250,201 @@ const Dashboard = () => {
     );
   };
 
+  const Pagination = ({ currentPage, setCurrentPage, totalItems, itemsPerPage }) => {
+    const totalPages = Math.ceil(totalItems / itemsPerPage);
+    return (
+      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '10px', marginTop: '20px' }}>
+        <button
+          onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
+          disabled={currentPage === 1}
+          style={{
+            padding: '8px 16px',
+            backgroundColor: currentPage === 1 ? '#ccc' : '#007bff',
+            color: 'white',
+            border: 'none',
+            borderRadius: '4px',
+            cursor: currentPage === 1 ? 'not-allowed' : 'pointer'
+          }}
+        >
+          Previous
+        </button>
+        <span style={{ color: '#ffffff' }}>
+          Page {currentPage} of {totalPages || 1}
+        </span>
+        <button
+          onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
+          disabled={currentPage === totalPages || totalPages === 0}
+          style={{
+            padding: '8px 16px',
+            backgroundColor: currentPage === totalPages || totalPages === 0 ? '#ccc' : '#007bff',
+            color: 'white',
+            border: 'none',
+            borderRadius: '4px',
+            cursor: currentPage === totalPages || totalPages === 0 ? 'not-allowed' : 'pointer'
+          }}
+        >
+          Next
+        </button>
+      </div>
+    );
+  };
+
+  const switchToForm = (formName) => {
+    setShowHome(false);
+    setShowTeacherForm(false);
+    setShowProgramForm(false);
+    setShowSubjects(false);
+    setShowAttendance(false);
+    setShowUserForm(false);
+    setShowCourseAllocation(false);
+    setShowReport(false);
+    setShowStudentForm(false);
+    setShowAddUserForm(false);
+    setShowBatchForm(false);
+    setShowFacultyForm(false);
+    setIsAddingStudent(false);
+    setIsAddingTeacher(false);
+    setIsAddingProgram(false);
+    setIsAddingSubject(false);
+    setIsAddingAllocation(false);
+    setIsAddingBatch(false);
+    setIsAddingFaculty(false);
+    setCurrentPage(1);
+    setTeachersPage(1);
+    setStudentsPage(1);
+    setSubjectsPage(1);
+    setAllocationsPage(1);
+    setAttendancePage(1);
+    setProgramsPage(1);
+    setFacultiesPage(1);
+    setBatchesPage(1);
+    
+    switch(formName) {
+      case 'home': setShowHome(true); break;
+      case 'users': setShowUserForm(true); fetchRoles(); fetchUsers(); fetchPrograms(); fetchSemesters(); break;
+      case 'teachers': setShowTeacherForm(true); fetchTeachers(); break;
+      case 'students': setShowStudentForm(true); fetchStudents(); fetchPrograms(); fetchSemesters(); break;
+      case 'subjects': setShowSubjects(true); fetchSubjects(); fetchPrograms(); fetchSemesters(); fetchTeachers(); break;
+      case 'programs': setShowProgramForm(true); fetchPrograms(); break;
+      case 'attendance': setShowAttendance(true); fetchAttendance(); fetchPrograms(); fetchSemesters(); break;
+      case 'allocations': setShowCourseAllocation(true); fetchFaculties(); fetchSemesters(); fetchSubjects(); fetchTeachers(); fetchAllocations(); break;
+      case 'report': setShowReport(true); break;
+      case 'subjects': setShowSubjects(true); setIsAddingSubject(false); fetchSubjects(); fetchPrograms(); fetchSemesters(); fetchTeachers(); break;
+      case 'allocations': setShowCourseAllocation(true); setIsAddingAllocation(false); fetchFaculties(); fetchSemesters(); fetchSubjects(); fetchTeachers(); fetchAllocations(); break;
+      case 'batches': setShowBatchForm(true); setIsAddingBatch(false); fetchBatches(); break;
+      case 'faculties': setShowFacultyForm(true); setIsAddingFaculty(false); fetchFaculties(); break;
+    }
+  };
+
+  const generatePDF = () => {
+    const doc = new jsPDF();
+    
+    // Get all attendance data for the selected filters (ignore date filter for comprehensive report)
+    let allFilteredAttendance = attendance.filter(record => {
+      const matchesProgram = reportProgram ? record.student?.program?.id?.toString() === reportProgram : true;
+      const matchesSemester = reportSemester ? record.student?.semester?.id?.toString() === reportSemester : true;
+      const matchesSubject = reportSubject ? record.subject?.id?.toString() === reportSubject : true;
+      return matchesProgram && matchesSemester && matchesSubject;
+    });
+
+    // Get unique students and calculate their attendance percentages
+    const studentAttendanceMap = new Map();
+    
+    allFilteredAttendance.forEach(record => {
+      const studentId = record.student?.id;
+      if (!studentId) return;
+      
+      if (!studentAttendanceMap.has(studentId)) {
+        studentAttendanceMap.set(studentId, {
+          student: record.student,
+          present: 0,
+          absent: 0,
+          leave: 0,
+          total: 0
+        });
+      }
+      
+      const studentData = studentAttendanceMap.get(studentId);
+      studentData.total++;
+      
+      if (record.status === 'P') studentData.present++;
+      else if (record.status === 'A') studentData.absent++;
+      else if (record.status === 'L') studentData.leave++;
+    });
+
+    // Convert to array and calculate percentages
+    const studentsWithPercentages = Array.from(studentAttendanceMap.values()).map(data => ({
+      ...data,
+      presentPercentage: data.total > 0 ? ((data.present / data.total) * 100).toFixed(1) : '0.0',
+      absentPercentage: data.total > 0 ? ((data.absent / data.total) * 100).toFixed(1) : '0.0',
+      leavePercentage: data.total > 0 ? ((data.leave / data.total) * 100).toFixed(1) : '0.0'
+    }));
+
+    // Header
+    doc.setFontSize(20);
+    doc.text('Comprehensive Attendance Report', 20, 20);
+    
+    // Report details
+    doc.setFontSize(12);
+    const program = programs.find(p => p.id?.toString() === reportProgram);
+    const semester = semesters.find(s => s.id?.toString() === reportSemester);
+    const subject = subjects.find(s => s.id?.toString() === reportSubject);
+    
+    doc.text(`Program: ${program?.name || 'All'}`, 20, 35);
+    doc.text(`Semester: ${semester?.number || 'All'}`, 20, 45);
+    doc.text(`Subject: ${subject?.name || 'All'}`, 20, 55);
+    doc.text(`Generated on: ${new Date().toLocaleDateString()}`, 20, 65);
+    doc.text(`Total Students: ${studentsWithPercentages.length}`, 20, 75);
+
+    // Student Details with Attendance Percentages
+    if (studentsWithPercentages.length > 0) {
+      autoTable(doc, {
+        startY: 85,
+        head: [['Student Name', 'Roll No', 'Total Classes', 'Present', 'Absent', 'Leave', 'Attendance %']],
+        body: studentsWithPercentages.map(data => [
+          data.student?.name || 'N/A',
+          data.student?.rollNo || 'N/A',
+          data.total.toString(),
+          `${data.present} (${data.presentPercentage}%)`,
+          `${data.absent} (${data.absentPercentage}%)`,
+          `${data.leave} (${data.leavePercentage}%)`,
+          `${data.presentPercentage}%`
+        ]),
+        theme: 'grid',
+        headStyles: { fillColor: [59, 130, 246] },
+        columnStyles: {
+          6: { halign: 'center', fontStyle: 'bold' }
+        }
+      });
+    }
+
+    // Save PDF
+    const fileName = `comprehensive-attendance-report-${new Date().toISOString().split('T')[0]}.pdf`;
+    doc.save(fileName);
+    setPdfGenerated(true);
+  };
+
   return (
     <div className="dashboard-container">
       <div className="dashboard-header">
         <h1>Attendance Dashboard</h1>
-        <button onClick={logout} className="logout-button">Logout</button>
+        <button onClick={logout} style={{ padding: '6px 12px', fontSize: '12px', backgroundColor: '#dc2626', color: '#ffffff', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>Logout</button>
       </div>
 
       <div className="dashboard-layout">
         <div className="sidebar">
-          <button
-            onClick={() => {
-              setShowHome(true);
-              setShowTeacherForm(false);
-              setShowProgramForm(false);
-              setShowSubjects(false);
-              setShowAttendance(false);
-              setShowUserForm(false);
-              setShowCourseAllocation(false);
-              setShowReport(false);
-              setMarkAttendanceProgram("");
-              setMarkAttendanceSemester("");
-              setMarkAttendanceSubject("");
-            }}
-            className="sidebar-button home-button"
-          >
+          <button onClick={() => switchToForm('home')} className="sidebar-button home-button">
             Home
           </button>
 
           {isStudent && (
-            <button
-              onClick={() => {
-                setShowReport(true);
-                setShowHome(false);
-                setShowTeacherForm(false);
-                setShowProgramForm(false);
-                setShowSubjects(false);
-                setShowAttendance(false);
-                setShowUserForm(false);
-                setShowStudentForm(false);
-                setShowCourseAllocation(false);
-                setMarkAttendanceProgram("");
-                setMarkAttendanceSemester("");
-                setMarkAttendanceSubject("");
-              }}
-              className="sidebar-button"
-            >
+            <button onClick={() => switchToForm('report')} className="sidebar-button">
               View Report
             </button>
           )}
 
           {isAdmin && (
-            <button
-              onClick={() => {
-                setShowUserForm(true);
-                setShowHome(false);
-                setShowTeacherForm(false);
-                setShowProgramForm(false);
-                setShowSubjects(false);
-                setShowAttendance(false);
-                setShowStudentForm(false);
-                setShowCourseAllocation(false);
-                setShowAddUserForm(false);
-                if (!showUserForm) {
-                  fetchRoles();
-                  fetchUsers();
-                  fetchPrograms();
-                  fetchSemesters();
-                }
-              }}
-              className="sidebar-button"
-            >
+            <button onClick={() => switchToForm('users')} className="sidebar-button">
               Manage Users
             </button>
           )}
@@ -1139,68 +1452,21 @@ const Dashboard = () => {
 
 
           {isAdmin && (
-            <button
-              onClick={() => {
-                setShowTeacherForm(true);
-                setShowHome(false);
-                setShowProgramForm(false);
-                setShowSubjects(false);
-                setShowAttendance(false);
-                setShowUserForm(false);
-                setShowStudentForm(false);
-                setShowCourseAllocation(false);
-                if (!showTeacherForm) {
-                  fetchTeachers();
-                  setIsAddingTeacher(false);
-                }
-              }}
-              className="sidebar-button"
-            >
-              Add Teacher
+            <button onClick={() => switchToForm('teachers')} className="sidebar-button">
+              Manage Teachers
             </button>
           )}
 
           {isAdmin && (
-            <button
-              onClick={() => {
-                setShowStudentForm(true);
-                setShowHome(false);
-                setShowTeacherForm(false);
-                setShowProgramForm(false);
-                setShowSubjects(false);
-                setShowAttendance(false);
-                setShowUserForm(false);
-                setShowCourseAllocation(false);
-                if (!showStudentForm) {
-                  fetchStudents();
-                  setIsAddingStudent(false);
-                }
-              }}
-              className="sidebar-button"
-            >
-              Add Student
+            <button onClick={() => switchToForm('students')} className="sidebar-button">
+              Manage Students
             </button>
           )}
 
           {isUserDashboard && (
             <div className="sidebar-group">
               <button
-                onClick={() => {
-                  setShowSubjects(true);
-                  setShowHome(false);
-                  setShowTeacherForm(false);
-                  setShowProgramForm(false);
-                  setShowAttendance(false);
-                  setShowUserForm(false);
-                  setShowCourseAllocation(false);
-                  setIsAddingSubject(false);
-                  if (!showSubjects) {
-                    fetchSubjects();
-                    fetchPrograms();
-                    fetchSemesters();
-                    fetchTeachers();
-                  }
-                }}
+                onClick={() => switchToForm('subjects')}
                 className="sidebar-button"
               >
                 Add Subject
@@ -1210,43 +1476,34 @@ const Dashboard = () => {
 
           {isAdmin && (
             <button
-              onClick={() => {
-                setShowProgramForm(true);
-                setShowHome(false);
-                setShowTeacherForm(false);
-                setShowSubjects(false);
-                setShowAttendance(false);
-                setShowUserForm(false);
-                setShowCourseAllocation(false);
-                setIsAddingProgram(false);
-                if (!showProgramForm) {
-                  fetchPrograms();
-                }
-              }}
+              onClick={() => switchToForm('programs')}
               className="sidebar-button"
             >
               Add Program
             </button>
           )}
 
+          {isAdmin && (
+            <button
+              onClick={() => switchToForm('batches')}
+              className="sidebar-button"
+            >
+              Add Batch
+            </button>
+          )}
+
+          {isAdmin && (
+            <button
+              onClick={() => switchToForm('faculties')}
+              className="sidebar-button"
+            >
+              Add Faculty
+            </button>
+          )}
+
           {!isStudent && !isTeacher && (
             <button
-              onClick={() => {
-                setShowSubjects(true);
-                setShowHome(false);
-                setShowTeacherForm(false);
-                setShowProgramForm(false);
-                setShowAttendance(false);
-                setShowUserForm(false);
-                setShowCourseAllocation(false);
-                setIsAddingSubject(false);
-                if (!showSubjects) {
-                  fetchSubjects();
-                  fetchPrograms();
-                  fetchSemesters();
-                  fetchTeachers();
-                }
-              }}
+              onClick={() => switchToForm('subjects')}
               className="sidebar-button"
             >
               Manage Subjects
@@ -1255,70 +1512,26 @@ const Dashboard = () => {
 
           {isTeacher && !isAdmin && (
             <button
-              onClick={() => {
-                setShowReport(true);
-                setShowHome(false);
-                setShowTeacherForm(false);
-                setShowProgramForm(false);
-                setShowSubjects(false);
-                setShowAttendance(false);
-                setShowUserForm(false);
-                setShowStudentForm(false);
-                setShowCourseAllocation(false);
-                setMarkAttendanceProgram("");
-                setMarkAttendanceSemester("");
-                setMarkAttendanceSubject("");
-              }}
+              onClick={() => switchToForm('report')}
               className="sidebar-button"
             >
               Generate Report
             </button>
           )}
 
-          <button
-            onClick={() => {
-              setShowAttendance(true);
-              setShowHome(false);
-              setShowTeacherForm(false);
-              setShowProgramForm(false);
-              setShowSubjects(false);
-              setShowUserForm(false);
-              setShowCourseAllocation(false);
-              setShowStudentForm(false);
-              setMarkAttendanceProgram("");
-              setMarkAttendanceSemester("");
-              setMarkAttendanceSubject("");
-              if (!showAttendance) {
-                fetchAttendance();
-                fetchPrograms();
-                fetchSemesters();
-              }
-            }}
-            className="sidebar-button"
-          >
+          {isAdmin && (
+            <button onClick={() => switchToForm('report')} className="sidebar-button">
+              Generate Report
+            </button>
+          )}
+
+          <button onClick={() => switchToForm('attendance')} className="sidebar-button">
             {isStudent ? 'View Attendance' : isTeacher && !isAdmin ? 'Mark Attendance' : 'Manage Attendance'}
           </button>
 
           {isAdmin && (
             <button
-              onClick={() => {
-                setShowCourseAllocation(true);
-                setShowHome(false);
-                setShowTeacherForm(false);
-                setShowProgramForm(false);
-                setShowSubjects(false);
-                setShowAttendance(false);
-                setShowUserForm(false);
-                setShowStudentForm(false);
-                setIsAddingAllocation(false);
-                if (!showCourseAllocation) {
-                  fetchFaculties();
-                  fetchSemesters();
-                  fetchSubjects();
-                  fetchTeachers();
-                  fetchAllocations();
-                }
-              }}
+              onClick={() => switchToForm('allocations')}
               className="sidebar-button"
             >
               Allocate Course
@@ -1356,6 +1569,19 @@ const Dashboard = () => {
                       {semesters.map((semester) => (
                         <option key={semester.id} value={semester.id}>
                           {semester.number}
+                        </option>
+                      ))}
+                    </select>
+
+                    <select
+                      value={homeSelectedBatch}
+                      onChange={(e) => setHomeSelectedBatch(e.target.value)}
+                      className="filter-select"
+                    >
+                      <option value="">Select Batch</option>
+                      {batches.map((batch) => (
+                        <option key={batch.id} value={batch.id}>
+                          {batch.name}
                         </option>
                       ))}
                     </select>
@@ -1509,6 +1735,19 @@ const Dashboard = () => {
                     </select>
 
                     <select
+                      value={homeSelectedBatch}
+                      onChange={(e) => setHomeSelectedBatch(e.target.value)}
+                      className="filter-select"
+                    >
+                      <option value="">All Batches</option>
+                      {batches.map((batch) => (
+                        <option key={batch.id} value={batch.id}>
+                          {batch.name}
+                        </option>
+                      ))}
+                    </select>
+
+                    <select
                       value={homeSelectedSubject}
                       onChange={(e) => setHomeSelectedSubject(e.target.value)}
                       className="filter-select"
@@ -1590,19 +1829,12 @@ const Dashboard = () => {
 
           {showTeacherForm && (
             <div className="teacher-section">
-              {!isAddingTeacher ? (
-                <>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
-                    <h3>All Teachers (Count: {teachers.length})</h3>
-                    <button
-                      onClick={() => setIsAddingTeacher(true)}
-                      className="submit-button"
-                    >
-                      Add New Teacher
-                    </button>
-                  </div>
-                  {success && <div className="success-message">{success}</div>}
-                  {teachers.length > 0 ? (
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
+                <h3>All Teachers (Count: {teachers.length})</h3>
+              </div>
+              {success && <div className="success-message">{success}</div>}
+              {teachers.length > 0 ? (
+                    <>
                     <div className="table-container">
                       <table className="teachers-table">
                         <thead>
@@ -1617,7 +1849,7 @@ const Dashboard = () => {
                           </tr>
                         </thead>
                         <tbody>
-                          {teachers.map((teacher) => (
+                          {teachers.slice((teachersPage - 1) * itemsPerPage, teachersPage * itemsPerPage).map((teacher) => (
                             <tr key={teacher.id}>
                               <td>
                                 <input
@@ -1674,62 +1906,10 @@ const Dashboard = () => {
                         </tbody>
                       </table>
                     </div>
-                  ) : (
-                    <p className="no-teachers">No teachers found</p>
-                  )}
-                </>
+                    <Pagination currentPage={teachersPage} setCurrentPage={setTeachersPage} totalItems={teachers.length} itemsPerPage={itemsPerPage} />
+                    </>
               ) : (
-                <div className="form-card" style={{ maxWidth: '600px', margin: '0 auto' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
-                    <h3>Add Teacher Details</h3>
-                    <button
-                      onClick={() => setIsAddingTeacher(false)}
-                      className="logout-button"
-                      style={{ padding: '5px 10px', fontSize: '12px' }}
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                  <form onSubmit={handleTeacherSubmit} className="teacher-form" style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
-                    <div className="form-group">
-                      <input
-                        type="text"
-                        placeholder="Name"
-                        value={teacherData.name}
-                        onChange={(e) => setTeacherData({ ...teacherData, name: e.target.value })}
-                        className="form-input"
-                      />
-                    </div>
-
-                    <div className="form-group">
-                      <input
-                        type="email"
-                        placeholder="Email"
-                        value={teacherData.email}
-                        onChange={(e) => setTeacherData({ ...teacherData, email: e.target.value })}
-                        className="form-input"
-                      />
-                    </div>
-
-                    <div className="form-group">
-                      <select
-                        value={teacherData.status}
-                        onChange={(e) => setTeacherData({ ...teacherData, status: parseInt(e.target.value) })}
-                        className="form-input"
-                      >
-                        <option value={1}>Active (1)</option>
-                        <option value={0}>Inactive (0)</option>
-                      </select>
-                    </div>
-
-                    {error && <div className="error-message">{error}</div>}
-                    {success && <div className="success-message">{success}</div>}
-
-                    <button type="submit" className="submit-button" disabled={loading}>
-                      {loading ? "Adding..." : "Add Teacher"}
-                    </button>
-                  </form>
-                </div>
+                <p className="no-teachers">No teachers found</p>
               )}
             </div>
           )}
@@ -1739,9 +1919,27 @@ const Dashboard = () => {
               {!showAddUserForm ? (
                 <>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
-                    <h3>All Users</h3>
+                    <h3>All Users (Total: {users.length})</h3>
                     <button
-                      onClick={() => setShowAddUserForm(true)}
+                      onClick={() => {
+                        setUserData({
+                          username: "",
+                          email: "",
+                          password: "",
+                          status: true,
+                          role: "",
+                          fullName: "",
+                          address: "",
+                          contact: "",
+                          rollNo: "",
+                          program: "",
+                          semester: "",
+                          faculty: "",
+                          batch: ""
+                        });
+                        setError("");
+                        setShowAddUserForm(true);
+                      }}
                       className="submit-button"
                     >
                       Add New User
@@ -1749,21 +1947,21 @@ const Dashboard = () => {
                   </div>
                   {success && <div className="success-message">{success}</div>}
                   {users.length > 0 ? (
-                    <div className="table-container">
-                      <table className="users-table">
-                        <thead>
-                          <tr>
-                            <th>Edit</th>
-                            <th>Email</th>
-                            <th>Username</th>
-                            <th>Password</th>
-                            <th>Role</th>
-                            <th>Status</th>
-                            <th>Actions</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {users.map((user) => (
+                    <>
+                      <div className="table-container">
+                        <table className="users-table">
+                          <thead>
+                            <tr>
+                              <th>Edit</th>
+                              <th>Email</th>
+                              <th>Username</th>
+                              <th>Role</th>
+                              <th>Status</th>
+                              <th>Actions</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {users.slice((currentPage - 1) * usersPerPage, currentPage * usersPerPage).map((user) => (
                             <tr key={user.id}>
                               <td>
                                 <input
@@ -1796,9 +1994,6 @@ const Dashboard = () => {
                                 ) : (
                                   user.username
                                 )}
-                              </td>
-                              <td>
-                                {user.password || 'N/A'}
                               </td>
                               <td>
                                 {editingUsers[user.id] ? (
@@ -1855,9 +2050,43 @@ const Dashboard = () => {
                               </td>
                             </tr>
                           ))}
-                        </tbody>
-                      </table>
-                    </div>
+                          </tbody>
+                        </table>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '10px', marginTop: '20px' }}>
+                        <button
+                          onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
+                          disabled={currentPage === 1}
+                          style={{
+                            padding: '8px 16px',
+                            backgroundColor: currentPage === 1 ? '#ccc' : '#007bff',
+                            color: 'white',
+                            border: 'none',
+                            borderRadius: '4px',
+                            cursor: currentPage === 1 ? 'not-allowed' : 'pointer'
+                          }}
+                        >
+                          Previous
+                        </button>
+                        <span style={{ color: '#ffffff' }}>
+                          Page {currentPage} of {Math.ceil(users.length / usersPerPage)}
+                        </span>
+                        <button
+                          onClick={() => setCurrentPage(prev => Math.min(prev + 1, Math.ceil(users.length / usersPerPage)))}
+                          disabled={currentPage === Math.ceil(users.length / usersPerPage)}
+                          style={{
+                            padding: '8px 16px',
+                            backgroundColor: currentPage === Math.ceil(users.length / usersPerPage) ? '#ccc' : '#007bff',
+                            color: 'white',
+                            border: 'none',
+                            borderRadius: '4px',
+                            cursor: currentPage === Math.ceil(users.length / usersPerPage) ? 'not-allowed' : 'pointer'
+                          }}
+                        >
+                          Next
+                        </button>
+                      </div>
+                    </>
                   ) : (
                     <p className="no-users">No users found</p>
                   )}
@@ -1945,7 +2174,7 @@ const Dashboard = () => {
                         className="form-input"
                       >
                         <option value="">Select Role *</option>
-                        {roles.map((role) => (
+                        {roles.filter(role => ['ADM', 'STD', 'TEA'].includes(role.code)).map((role) => (
                           <option key={role.id} value={role.code}>
                             {role.name}
                           </option>
@@ -1993,6 +2222,31 @@ const Dashboard = () => {
                             ))}
                           </select>
                         </div>
+
+                        <div className="form-group">
+                          <select
+                            value={userData.faculty}
+                            onChange={(e) => setUserData({ ...userData, faculty: e.target.value })}
+                            className="form-input"
+                          >
+                            <option value="">Select Faculty *</option>
+                            {faculties.map((faculty) => (
+                              <option key={faculty.id} value={faculty.id}>
+                                {faculty.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="form-group">
+                          <input
+                            type="text"
+                            placeholder="Batch *"
+                            value={userData.batch}
+                            onChange={(e) => setUserData({ ...userData, batch: e.target.value })}
+                            className="form-input"
+                          />
+                        </div>
                       </>
                     )}
 
@@ -2010,19 +2264,11 @@ const Dashboard = () => {
 
           {showStudentForm && (
             <div className="student-section">
-              {!isAddingStudent ? (
-                <>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
-                    <h3>All Students (Count: {students.length})</h3>
-                    <button
-                      onClick={() => setIsAddingStudent(true)}
-                      className="submit-button"
-                    >
-                      Add New Student
-                    </button>
-                  </div>
-                  {success && <div className="success-message">{success}</div>}
-                  <div className="table-container">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
+                <h3>All Students (Count: {students.length})</h3>
+              </div>
+              {success && <div className="success-message">{success}</div>}
+              <div className="table-container">
                     <table className="students-table">
                       <thead>
                         <tr>
@@ -2039,7 +2285,7 @@ const Dashboard = () => {
                       </thead>
                       <tbody>
                         {students.length > 0 ? (
-                          students.map((student) => (
+                          students.slice((studentsPage - 1) * itemsPerPage, studentsPage * itemsPerPage).map((student) => (
                             <tr key={student.id}>
                               <td>
                                 <input
@@ -2139,90 +2385,7 @@ const Dashboard = () => {
                       </tbody>
                     </table>
                   </div>
-                </>
-              ) : (
-                <div className="form-card" style={{ maxWidth: '600px', margin: '0 auto' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
-                    <h3>Add Student Details</h3>
-                    <button
-                      onClick={() => setIsAddingStudent(false)}
-                      className="logout-button"
-                      style={{ padding: '5px 10px', fontSize: '12px' }}
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                  <form onSubmit={handleStudentSubmit} className="teacher-form" style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
-                    <div className="form-group">
-                      <input
-                        type="text"
-                        placeholder="Name"
-                        value={studentData.name}
-                        onChange={(e) => setStudentData({ ...studentData, name: e.target.value })}
-                        className="form-input"
-                      />
-                    </div>
-
-                    <div className="form-group">
-                      <input
-                        type="text"
-                        placeholder="Roll No"
-                        value={studentData.rollNo}
-                        onChange={(e) => setStudentData({ ...studentData, rollNo: e.target.value })}
-                        className="form-input"
-                      />
-                    </div>
-
-                    <div className="form-group">
-                      <select
-                        value={studentData.program}
-                        onChange={(e) => setStudentData({ ...studentData, program: e.target.value })}
-                        className="form-input"
-                      >
-                        <option value="">Select Program</option>
-                        {programs.map((program) => (
-                          <option key={program.id} value={program.id}>
-                            {program.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div className="form-group">
-                      <select
-                        value={studentData.semester}
-                        onChange={(e) => setStudentData({ ...studentData, semester: e.target.value })}
-                        className="form-input"
-                      >
-                        <option value="">Select Semester</option>
-                        {semesters.map((semester) => (
-                          <option key={semester.id} value={semester.id}>
-                            {semester.number}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div className="form-group">
-                      <select
-                        value={studentData.status}
-                        onChange={(e) => setStudentData({ ...studentData, status: parseInt(e.target.value) })}
-                        className="form-input"
-                      >
-                        <option value={1}>Active</option>
-                        <option value={0}>Inactive</option>
-                      </select>
-                    </div>
-
-                    {error && <div className="error-message">{error}</div>}
-                    {success && <div className="success-message">{success}</div>}
-
-                    <button type="submit" className="submit-button" disabled={loading}>
-                      {loading ? "Adding..." : "Add Student"}
-                    </button>
-                  </form>
-                </div>
-              )}
+              {students.length > 0 && <Pagination currentPage={studentsPage} setCurrentPage={setStudentsPage} totalItems={students.length} itemsPerPage={itemsPerPage} />}
             </div>
           )}
 
@@ -2241,8 +2404,16 @@ const Dashboard = () => {
                     <label>Select Date:</label>
                     <input
                       type="date"
-                      value={attendanceDashboardDate}
-                      onChange={(e) => setAttendanceDashboardDate(e.target.value)}
+                      value={attendanceDashboardMode === 'view' ? viewAttendanceDate : attendanceDashboardDate}
+                      onChange={(e) => {
+                        if (attendanceDashboardMode === 'view') {
+                          setViewAttendanceDate(e.target.value);
+                        } else {
+                          setAttendanceDashboardDate(e.target.value);
+                        }
+                      }}
+                      min={attendanceDashboardMode === 'mark' ? new Date().toISOString().split('T')[0] : undefined}
+                      max={attendanceDashboardMode === 'mark' ? new Date().toISOString().split('T')[0] : undefined}
                       className="date-picker"
                     />
                   </div>
@@ -2267,7 +2438,7 @@ const Dashboard = () => {
 
                 {attendanceDashboardMode === 'view' && (
                   <div className="view-attendance-section">
-                    <h4>View Attendance for {attendanceDashboardDate}</h4>
+                    <h4>View Attendance for {viewAttendanceDate}</h4>
                     <div className="filter-container">
                       <select
                         value={dashboardProgram}
@@ -2310,14 +2481,14 @@ const Dashboard = () => {
                     </div>
 
                     {attendance.filter(record => 
-                      record.date === attendanceDashboardDate &&
+                      record.date === viewAttendanceDate &&
                       (!dashboardProgram || record.student?.program?.id?.toString() === dashboardProgram) &&
                       (!dashboardSemester || record.student?.semester?.id?.toString() === dashboardSemester) &&
                       (!dashboardSubject || record.subject?.id?.toString() === dashboardSubject)
                     ).length > 0 ? (
                       (() => {
                         const filtered = attendance.filter(record => 
-                          record.date === attendanceDashboardDate &&
+                          record.date === viewAttendanceDate &&
                           (!dashboardProgram || record.student?.program?.id?.toString() === dashboardProgram) &&
                           (!dashboardSemester || record.student?.semester?.id?.toString() === dashboardSemester) &&
                           (!dashboardSubject || record.subject?.id?.toString() === dashboardSubject)
@@ -2441,7 +2612,7 @@ const Dashboard = () => {
                           <tbody>
                             {attendance
                               .filter(record => 
-                                record.date === attendanceDashboardDate &&
+                                record.date === viewAttendanceDate &&
                                 (!dashboardProgram || record.student?.program?.id?.toString() === dashboardProgram) &&
                                 (!dashboardSemester || record.student?.semester?.id?.toString() === dashboardSemester) &&
                                 (!dashboardSubject || record.subject?.id?.toString() === dashboardSubject)
@@ -2498,9 +2669,8 @@ const Dashboard = () => {
                           </tbody>
                         </table>
                       </div>
-                    )  (
-                      <p className="no-attendance">No attendance records found for {attendanceDashboardDate}</p>
                     )}
+                    <p className="no-attendance">No attendance records found for {viewAttendanceDate}</p>
                   </div>
                 )}
 
@@ -2528,7 +2698,12 @@ const Dashboard = () => {
                         <label className="filter-label">Semester</label>
                         <select
                           value={markAttendanceSemester}
-                          onChange={(e) => setMarkAttendanceSemester(e.target.value)}
+                          onChange={(e) => {
+                            setMarkAttendanceSemester(e.target.value);
+                            if (!e.target.value) {
+                              setMarkAttendanceSubject("");
+                            }
+                          }}
                           className="filter-select"
                         >
                           <option value="">Select Semester</option>
@@ -2547,9 +2722,12 @@ const Dashboard = () => {
                           onChange={(e) => setMarkAttendanceSubject(e.target.value)}
                           className="filter-select"
                           style={{ border: markAttendanceSubject ? '2px solid #10b981' : '2px solid #dc2626' }}
+                          disabled={!markAttendanceSemester}
                         >
                           <option value="">Select Subject</option>
-                          {subjects.map((subject) => (
+                          {subjects
+                            .filter(subject => !markAttendanceSemester || subject.semester?.id?.toString() === markAttendanceSemester)
+                            .map((subject) => (
                             <option key={subject.id} value={subject.id}>
                               {subject.name} ({subject.code})
                             </option>
@@ -2558,7 +2736,14 @@ const Dashboard = () => {
                       </div>
                     </div>
 
-                    {!markAttendanceSubject && (
+                    {!markAttendanceSemester && (
+                      <div className="subject-warning-toast">
+                        <span className="warning-icon">⚠️</span>
+                        <span>Please select semester first before selecting subject</span>
+                      </div>
+                    )}
+
+                    {markAttendanceSemester && !markAttendanceSubject && (
                       <div className="subject-warning-toast">
                         <span className="warning-icon">⚠️</span>
                         <span>Please select a subject to mark attendance</span>
@@ -2850,6 +3035,7 @@ const Dashboard = () => {
                   </div>
                   {success && <div className="success-message">{success}</div>}
                   {programs.length > 0 && (
+                    <>
                     <div className="table-container" style={{ maxWidth: '700px', margin: '0 auto' }}>
                       <table className="students-table">
                         <thead>
@@ -2861,7 +3047,7 @@ const Dashboard = () => {
                           </tr>
                         </thead>
                         <tbody>
-                          {programs.map((program) => (
+                          {programs.slice((programsPage - 1) * itemsPerPage, programsPage * itemsPerPage).map((program) => (
                             <tr key={program.id}>
                               <td>
                                 <input
@@ -2900,6 +3086,8 @@ const Dashboard = () => {
                         </tbody>
                       </table>
                     </div>
+                    <Pagination currentPage={programsPage} setCurrentPage={setProgramsPage} totalItems={programs.length} itemsPerPage={itemsPerPage} />
+                    </>
                   )}
                 </>
               ) : (
@@ -2952,6 +3140,7 @@ const Dashboard = () => {
                   </div>
                   {success && <div className="success-message">{success}</div>}
                   {subjects.length > 0 ? (
+                    <>
                     <div className="table-container">
                       <table className="subjects-table">
                         <thead>
@@ -2966,7 +3155,7 @@ const Dashboard = () => {
                           </tr>
                         </thead>
                         <tbody>
-                          {subjects.map((subject) => (
+                          {subjects.slice((subjectsPage - 1) * itemsPerPage, subjectsPage * itemsPerPage).map((subject) => (
                             <tr key={subject.id}>
                               <td>
                                 <input
@@ -3070,6 +3259,8 @@ const Dashboard = () => {
                         </tbody>
                       </table>
                     </div>
+                    <Pagination currentPage={subjectsPage} setCurrentPage={setSubjectsPage} totalItems={subjects.length} itemsPerPage={itemsPerPage} />
+                    </>
                   ) : (
                     <p className="no-subjects">No subjects found</p>
                   )}
@@ -3208,6 +3399,7 @@ const Dashboard = () => {
                   </div>
 
                   {allocations.length > 0 ? (
+                    <>
                     <div className="table-container">
                       <table className="allocations-table" style={{ backgroundColor: 'white' }}>
                         <thead style={{ backgroundColor: '#007bff' }}>
@@ -3231,6 +3423,7 @@ const Dashboard = () => {
 
                               return matchesFaculty && matchesTeacher;
                             })
+                            .slice((allocationsPage - 1) * itemsPerPage, allocationsPage * itemsPerPage)
                             .map((allocation) => (
                               <tr key={allocation.id}>
                                 <td>
@@ -3330,6 +3523,12 @@ const Dashboard = () => {
                         </tbody>
                       </table>
                     </div>
+                    <Pagination currentPage={allocationsPage} setCurrentPage={setAllocationsPage} totalItems={allocations.filter(allocation => {
+                      const matchesFaculty = !selectedAllocationFaculty || allocation.faculty?.id?.toString() === selectedAllocationFaculty;
+                      const matchesTeacher = !selectedAllocationTeacher || allocation.teacher?.id?.toString() === selectedAllocationTeacher;
+                      return matchesFaculty && matchesTeacher;
+                    }).length} itemsPerPage={itemsPerPage} />
+                    </>
                   ) : (
                     <p className="no-allocations">No course allocations found</p>
                   )}
@@ -3432,7 +3631,10 @@ const Dashboard = () => {
               const matchesSemester = reportSemester ? record.student?.semester?.id?.toString() === reportSemester : true;
               const matchesSubject = reportSubject ? record.subject?.id?.toString() === reportSubject : true;
               
-              return matchesProgram && matchesSemester && matchesSubject;
+              // For students, only show their own records
+              const matchesStudent = isStudent && currentStudent ? record.student?.id === currentStudent.id : true;
+              
+              return matchesProgram && matchesSemester && matchesSubject && matchesStudent;
             });
 
             const uniqueStudents = new Set(allFilteredAttendance.map(r => r.student?.id));
@@ -3448,400 +3650,441 @@ const Dashboard = () => {
             const absentCount = filteredAttendance.filter(r => r.status === 'A').length;
             const leaveCount = filteredAttendance.filter(r => r.status === 'L').length;
 
-            const presentPct = totalStudents > 0 ? Math.round((presentCount / totalStudents) * 100) : 0;
-            const absentPct = totalStudents > 0 ? Math.round((absentCount / totalStudents) * 100) : 0;
-            const leavePct = totalStudents > 0 ? Math.round((leaveCount / totalStudents) * 100) : 0;
+            const presentStudents = filteredAttendance.filter(r => r.status === 'P');
+            const absentStudents = filteredAttendance.filter(r => r.status === 'A');
+            const leaveStudents = filteredAttendance.filter(r => r.status === 'L');
+
+            const totalCount = presentCount + absentCount + leaveCount;
+            const presentPct = totalCount > 0 ? ((presentCount / totalCount) * 100).toFixed(1) : 0;
+            const absentPct = totalCount > 0 ? ((absentCount / totalCount) * 100).toFixed(1) : 0;
+            const leavePct = totalCount > 0 ? (100 - parseFloat(presentPct) - parseFloat(absentPct)).toFixed(1) : 0;
 
             return (
               <>
-                {/* Summary Cards Above Dropdown */}
-                <div style={{
-                  display: 'flex',
-                  gap: '0.6rem',
-                  marginBottom: '1rem',
-                  flexWrap: 'wrap'
-                }}>
-                  <div style={{
-                    flex: '1 1 150px',
-                    background: 'linear-gradient(90deg, #6366f1, #4f46e5)',
-                    padding: '1rem',
-                    borderRadius: '10px',
-                    textAlign: 'center',
-                    color: '#ffffff',
-                    boxShadow: '0 6px 18px rgba(0,0,0,0.15)'
-                  }}>
-                    <div style={{ fontSize: '16px', marginBottom: '0.2rem' }}>👥</div>
-                    <div style={{ fontSize: '20px', fontWeight: '700' }}>{totalStudents}</div>
-                    <div style={{ fontSize: '11px', opacity: 0.9 }}>Total</div>
+                {/* Summary Cards */}
+                <div style={{ display: 'flex', gap: '0.6rem', marginBottom: '1rem', flexWrap: 'wrap' }}>
+                  <div style={{ flex: '1 1 120px', minWidth: '120px', background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)', padding: '0.6rem', borderRadius: '8px', textAlign: 'center', color: '#ffffff', boxShadow: '0 4px 15px rgba(0,0,0,0.2)' }}>
+                    <div style={{ fontSize: '18px', marginBottom: '0.2rem' }}>👥</div>
+                    <div style={{ fontSize: '18px', fontWeight: '700' }}>{totalStudents}</div>
+                    <div style={{ fontSize: '10px', opacity: 0.9 }}>Total</div>
                   </div>
-
-                  <div style={{
-                    flex: '1 1 150px',
-                    background: 'linear-gradient(90deg, #10b981, #059669)',
-                    padding: '1rem',
-                    borderRadius: '10px',
-                    textAlign: 'center',
-                    color: '#ffffff',
-                    boxShadow: '0 6px 18px rgba(0,0,0,0.15)'
-                  }}>
-                    <div style={{ fontSize: '16px', marginBottom: '0.2rem' }}>✅</div>
-                    <div style={{ fontSize: '20px', fontWeight: '700' }}>{presentCount}</div>
-                    <div style={{ fontSize: '11px', opacity: 0.9 }}>Present</div>
+                  <div style={{ flex: '1 1 120px', minWidth: '120px', background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)', padding: '0.6rem', borderRadius: '8px', textAlign: 'center', color: '#ffffff', boxShadow: '0 4px 15px rgba(0,0,0,0.2)' }}>
+                    <div style={{ fontSize: '18px', marginBottom: '0.2rem' }}>✅</div>
+                    <div style={{ fontSize: '18px', fontWeight: '700' }}>{presentCount}</div>
+                    <div style={{ fontSize: '10px', opacity: 0.9 }}>Present</div>
                   </div>
-
-                  <div style={{
-                    flex: '1 1 150px',
-                    background: 'linear-gradient(90deg, #dc2626, #b91c1c)',
-                    padding: '1rem',
-                    borderRadius: '10px',
-                    textAlign: 'center',
-                    color: '#ffffff',
-                    boxShadow: '0 6px 18px rgba(0,0,0,0.15)'
-                  }}>
-                    <div style={{ fontSize: '16px', marginBottom: '0.2rem' }}>❌</div>
-                    <div style={{ fontSize: '20px', fontWeight: '700' }}>{absentCount}</div>
-                    <div style={{ fontSize: '11px', opacity: 0.9 }}>Absent</div>
+                  <div style={{ flex: '1 1 120px', minWidth: '120px', background: 'linear-gradient(135deg, #dc2626 0%, #b91c1c 100%)', padding: '0.6rem', borderRadius: '8px', textAlign: 'center', color: '#ffffff', boxShadow: '0 4px 15px rgba(0,0,0,0.2)' }}>
+                    <div style={{ fontSize: '18px', marginBottom: '0.2rem' }}>❌</div>
+                    <div style={{ fontSize: '18px', fontWeight: '700' }}>{absentCount}</div>
+                    <div style={{ fontSize: '10px', opacity: 0.9 }}>Absent</div>
                   </div>
-
-                  <div style={{
-                    flex: '1 1 150px',
-                    background: 'linear-gradient(90deg, #f59e0b, #d97706)',
-                    padding: '1rem',
-                    borderRadius: '10px',
-                    textAlign: 'center',
-                    color: '#ffffff',
-                    boxShadow: '0 6px 18px rgba(0,0,0,0.15)'
-                  }}>
-                    <div style={{ fontSize: '16px', marginBottom: '0.2rem' }}>🏥</div>
-                    <div style={{ fontSize: '20px', fontWeight: '700' }}>{leaveCount}</div>
-                    <div style={{ fontSize: '11px', opacity: 0.9 }}>Leave</div>
+                  <div style={{ flex: '1 1 120px', minWidth: '120px', background: 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)', padding: '0.6rem', borderRadius: '8px', textAlign: 'center', color: '#ffffff', boxShadow: '0 4px 15px rgba(0,0,0,0.2)' }}>
+                    <div style={{ fontSize: '18px', marginBottom: '0.2rem' }}>🏥</div>
+                    <div style={{ fontSize: '18px', fontWeight: '700' }}>{leaveCount}</div>
+                    <div style={{ fontSize: '10px', opacity: 0.9 }}>Leave</div>
                   </div>
                 </div>
 
-                {/* Charts above filters, then table (resizable) left and pie chart/right column */}
-                <div style={{ marginBottom: '1rem' }}>
-                  {/* Charts row: pie (left), filters (middle, small/resizable), bar (right) */}
-                  <div style={{ display: 'flex', gap: '0.8rem', alignItems: 'flex-start', marginBottom: '0.8rem' }}>
-                    <div style={{ flex: '1 1 0', minWidth: '240px', background: 'rgba(255,255,255,0.04)', padding: '1rem', borderRadius: '10px' }}>
-                      <h4 style={{ margin: '0 0 6px 0', fontSize: '13px', color: '#ffffff' }}>Attendance Distribution</h4>
-                      {totalStudents > 0 ? (
-                        <svg viewBox="0 0 200 200" style={{ width: '160px', height: '160px' }}>
-                          <circle cx="100" cy="100" r="70" fill="none" stroke="#10b981" strokeWidth="14" strokeDasharray={`${(presentPct/100)*439.8} 439.8`} transform="rotate(-90 100 100)" />
-                          <circle cx="100" cy="100" r="70" fill="none" stroke="#dc2626" strokeWidth="14" strokeDasharray={`${(absentPct/100)*439.8} 439.8`} strokeDashoffset={`${-((presentPct/100)*439.8)}`} transform="rotate(-90 100 100)" />
-                          <circle cx="100" cy="100" r="70" fill="none" stroke="#f59e0b" strokeWidth="14" strokeDasharray={`${(leavePct/100)*439.8} 439.8`} strokeDashoffset={`${-(((presentPct+absentPct)/100)*439.8)}`} transform="rotate(-90 100 100)" />
-                          <circle cx="100" cy="100" r="44" fill="rgba(255,255,255,0.04)" />
-                        </svg>
-                      ) : (
-                        <div style={{ color: '#cbd5e1' }}>No data</div>
-                      )}
-                    </div>
-
-                    <div style={{ flex: '0 0 220px', minWidth: '160px', maxWidth: '300px', resize: 'horizontal', overflow: 'auto', background: 'rgba(255,255,255,0.03)', padding: '0.6rem', borderRadius: '8px' }}>
-                      <h5 style={{ margin: '0 0 6px 0', fontSize: '12px', color: '#ffffff' }}>Filters</h5>
-                      <div className="filter-container" style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '0.6rem', alignItems: 'end' }}>
-                        <div className="filter-group">
-                          <label className="filter-label">Program</label>
-                          <select value={reportProgram} onChange={(e) => setReportProgram(e.target.value)} className="filter-select" style={{ padding: '6px' }}>
-                            <option value="">Select Program</option>
-                            {programs.map((program) => (<option key={program.id} value={program.id}>{program.name}</option>))}
-                          </select>
-                        </div>
-                        <div className="filter-group">
-                          <label className="filter-label">Semester</label>
-                          <select value={reportSemester} onChange={(e) => setReportSemester(e.target.value)} className="filter-select" style={{ padding: '6px' }}>
-                            <option value="">Select Semester</option>
-                            {semesters.map((semester) => (<option key={semester.id} value={semester.id}>{semester.number}</option>))}
-                          </select>
-                        </div>
-                        <div className="filter-group">
-                          <label className="filter-label">Subject</label>
-                          <select value={reportSubject} onChange={(e) => setReportSubject(e.target.value)} className="filter-select" style={{ padding: '6px' }}>
-                            <option value="">Select Subject</option>
-                            {subjects.map((subject) => (<option key={subject.id} value={subject.id}>{subject.name} ({subject.code})</option>))}
-                          </select>
-                        </div>
-                        <div className="filter-group">
-                          <label className="filter-label">📅 Date</label>
-                          <input type="date" value={reportStartDate} onChange={(e) => setReportStartDate(e.target.value)} className="filter-select" style={{ padding: '6px' }} />
-                        </div>
-                      </div>
-                    </div>
-
-                    <div style={{ flex: '1 1 0', minWidth: '240px', background: 'rgba(255,255,255,0.04)', padding: '1rem', borderRadius: '10px' }}>
-                      <h4 style={{ margin: '0 0 6px 0', fontSize: '13px', color: '#ffffff' }}>Attendance Bar Graph</h4>
-                      {totalStudents > 0 ? (
-                        <svg viewBox="0 0 260 160" style={{ width: '100%', height: '140px' }}>
-                          <g fill="#374151" opacity="0.06">
-                            <rect x="0" y="0" width="260" height="160" />
-                          </g>
-                          {(() => {
-                            const maxCount = Math.max(presentCount, absentCount, leaveCount, 1);
-                            const maxH = 100;
-                            const pH = (presentCount / maxCount) * maxH;
-                            const aH = (absentCount / maxCount) * maxH;
-                            const lH = (leaveCount / maxCount) * maxH;
-                            return (
-                              <g>
-                                <rect x="40" y={120 - pH} width="40" height={pH} rx="4" fill="#10b981" />
-                                <rect x="110" y={120 - aH} width="40" height={aH} rx="4" fill="#dc2626" />
-                                <rect x="180" y={120 - lH} width="40" height={lH} rx="4" fill="#f59e0b" />
-                                <text x="60" y="138" fontSize="11" fill="#cbd5e1" textAnchor="middle">{presentCount}</text>
-                                <text x="130" y="138" fontSize="11" fill="#cbd5e1" textAnchor="middle">{absentCount}</text>
-                                <text x="200" y="138" fontSize="11" fill="#cbd5e1" textAnchor="middle">{leaveCount}</text>
-                                <text x="60" y="152" fontSize="11" fill="#cbd5e1" textAnchor="middle">Present</text>
-                                <text x="130" y="152" fontSize="11" fill="#cbd5e1" textAnchor="middle">Absent</text>
-                                <text x="200" y="152" fontSize="11" fill="#cbd5e1" textAnchor="middle">Leave</text>
-                              </g>
-                            );
-                          })()}
-                        </svg>
-                      ) : (
-                        <div style={{ color: '#cbd5e1' }}>No data</div>
-                      )}
-                    </div>
-                  </div>
-*** End Replace */}                    <div className="filter-group">
-                      <label className="filter-label">Program</label>
-                      <select value={reportProgram} onChange={(e) => setReportProgram(e.target.value)} className="filter-select" style={{ padding: '8px' }}>
-                        <option value="">Select Program</option>
-                        {programs.map((program) => (<option key={program.id} value={program.id}>{program.name}</option>))}
-                      </select>
-                    </div>
-                    <div className="filter-group">
-                      <label className="filter-label">Semester</label>
-                      <select value={reportSemester} onChange={(e) => setReportSemester(e.target.value)} className="filter-select" style={{ padding: '8px' }}>
-                        <option value="">Select Semester</option>
-                        {semesters.map((semester) => (<option key={semester.id} value={semester.id}>{semester.number}</option>))}
-                      </select>
-                    </div>
-                    <div className="filter-group">
-                      <label className="filter-label">Subject</label>
-                      <select value={reportSubject} onChange={(e) => setReportSubject(e.target.value)} className="filter-select" style={{ padding: '8px' }}>
-                        <option value="">Select Subject</option>
-                        {subjects.map((subject) => (<option key={subject.id} value={subject.id}>{subject.name} ({subject.code})</option>))}
-                      </select>
-                    </div>
-                    <div className="filter-group">
-                      <label className="filter-label">📅 Date</label>
-                      <input type="date" value={reportStartDate} onChange={(e) => setReportStartDate(e.target.value)} className="filter-select" style={{ padding: '8px' }} />
-                    </div>
+                {/* Filters and Pie Chart Row */}
+                <div style={{ display: 'flex', gap: '1.5rem', marginBottom: '1rem', alignItems: 'flex-start', flexWrap: 'wrap' }}>
+                  {/* Filters */}
+                  <div style={{ flex: '1 1 300px', display: 'flex', gap: '0.8rem', flexWrap: 'wrap' }}>
+                    <select value={reportProgram} onChange={(e) => setReportProgram(e.target.value)} className="filter-select" style={{ flex: '1 1 140px', padding: '8px', minWidth: '140px' }}>
+                      <option value="">Select Program</option>
+                      {programs.map((program) => (<option key={program.id} value={program.id}>{program.name}</option>))}
+                    </select>
+                    <select value={reportSemester} onChange={(e) => setReportSemester(e.target.value)} className="filter-select" style={{ flex: '1 1 140px', padding: '8px', minWidth: '140px' }}>
+                      <option value="">Select Semester</option>
+                      {semesters.map((semester) => (<option key={semester.id} value={semester.id}>{semester.number}</option>))}
+                    </select>
+                    <select value={reportSubject} onChange={(e) => setReportSubject(e.target.value)} className="filter-select" style={{ flex: '1 1 140px', padding: '8px', minWidth: '140px' }}>
+                      <option value="">Select Subject</option>
+                      {subjects.map((subject) => (<option key={subject.id} value={subject.id}>{subject.name} ({subject.code})</option>))}
+                    </select>
+                    <input type="date" value={reportStartDate} onChange={(e) => setReportStartDate(e.target.value)} className="filter-select" style={{ flex: '1 1 140px', padding: '8px', minWidth: '140px', background: 'rgba(255, 255, 255, 0.1)', border: '1px solid rgba(255, 255, 255, 0.2)', borderRadius: '8px', color: '#ffffff' }} />
+                    {!isStudent && (
+                      <button 
+                        onClick={generatePDF}
+                        disabled={!reportProgram || !reportSemester || !reportSubject}
+                        style={{
+                          padding: '8px 16px',
+                          backgroundColor: (!reportProgram || !reportSemester || !reportSubject) ? '#6b7280' : '#dc2626',
+                          color: '#ffffff',
+                          border: 'none',
+                          borderRadius: '8px',
+                          cursor: (!reportProgram || !reportSemester || !reportSubject) ? 'not-allowed' : 'pointer',
+                          fontSize: '14px',
+                          fontWeight: '500',
+                          minWidth: '120px'
+                        }}
+                      >
+                        📄 Generate PDF
+                      </button>
+                    )}
                   </div>
 
-                  {/* Filter Container with Pie Chart */}
-                  <div style={{ display: 'flex', gap: '1rem', alignItems: 'flex-start', marginBottom: '1rem' }}>
-                    <div style={{ flex: 1 }}>
-                      <div className="filter-container" style={{ display: 'flex', gap: '0.8rem', flexWrap: 'wrap', alignItems: 'flex-end' }}>
-                        <div className="filter-group" style={{ flex: '1 1 200px', minWidth: '200px' }}>
-                          <label className="filter-label">Program</label>
-                          <select
-                            value={reportProgram}
-                            onChange={(e) => setReportProgram(e.target.value)}
-                            className="filter-select"
-                            style={{ width: '100%' }}
-                          >
-                            <option value="">Select Program</option>
-                            {programs.map((program) => (
-                              <option key={program.id} value={program.id}>
-                                {program.name}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-
-                        <div className="filter-group" style={{ flex: '1 1 150px', minWidth: '150px' }}>
-                          <label className="filter-label">Semester</label>
-                          <select
-                            value={reportSemester}
-                            onChange={(e) => setReportSemester(e.target.value)}
-                            className="filter-select"
-                            style={{ width: '100%' }}
-                          >
-                            <option value="">Select Semester</option>
-                            {semesters.map((semester) => (
-                              <option key={semester.id} value={semester.id}>
-                                {semester.number}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-
-                        <div className="filter-group" style={{ flex: '1 1 200px', minWidth: '200px' }}>
-                          <label className="filter-label">Subject</label>
-                          <select
-                            value={reportSubject}
-                            onChange={(e) => setReportSubject(e.target.value)}
-                            className="filter-select"
-                            style={{ width: '100%' }}
-                          >
-                            <option value="">Select Subject</option>
-                            {subjects.map((subject) => (
-                              <option key={subject.id} value={subject.id}>
-                                {subject.name} ({subject.code})
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-
-                        <div className="filter-group" style={{ flex: '0 0 auto' }}>
-                          <label className="filter-label">📅 Date</label>
-                          <input
-                            type="date"
-                            value={reportStartDate}
-                            onChange={(e) => setReportStartDate(e.target.value)}
-                            className="filter-select"
-                            style={{
-                              padding: '10px 12px',
-                              fontSize: '14px',
-                              background: 'rgba(255, 255, 255, 0.1)',
-                              border: '1px solid rgba(255, 255, 255, 0.2)',
-                              borderRadius: '8px',
-                              color: '#ffffff',
-                              boxSizing: 'border-box',
-                              cursor: 'pointer',
-                              minWidth: '160px'
-                            }}
-                          />
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Pie Chart Above Calendar */}
-                    <div style={{
-                      background: 'rgba(255, 255, 255, 0.05)',
-                      borderRadius: '12px',
-                      padding: '1.5rem',
-                      border: '1px solid rgba(255, 255, 255, 0.1)',
-                      minWidth: '280px',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'center'
-                    }}>
-                      <h4 style={{ margin: '0 0 1rem 0', color: '#ffffff', fontSize: '14px' }}>Attendance Distribution</h4>
-                      
-                      {/* Simple Pie Chart using SVG */}
-                      {totalStudents > 0 ? (
-                        <svg viewBox="0 0 200 200" style={{ width: '180px', height: '180px', marginBottom: '1rem' }}>
-                          {/* Present Segment */}
-                          <circle
-                            cx="100" cy="100" r="80"
-                            fill="none"
-                            stroke="#10b981"
-                            strokeWidth="20"
-                            strokeDasharray={`${(presentPct / 100) * 502.654} 502.654`}
-                            transform="rotate(-90 100 100)"
-                          />
-                          {/* Absent Segment */}
-                          <circle
-                            cx="100" cy="100" r="80"
-                            fill="none"
-                            stroke="#dc2626"
-                            strokeWidth="20"
-                            strokeDasharray={`${(absentPct / 100) * 502.654} 502.654`}
-                            strokeDashoffset={`${-((presentPct / 100) * 502.654)}`}
-                            transform="rotate(-90 100 100)"
-                          />
-                          {/* Leave Segment */}
-                          <circle
-                            cx="100" cy="100" r="80"
-                            fill="none"
-                            stroke="#f59e0b"
-                            strokeWidth="20"
-                            strokeDasharray={`${(leavePct / 100) * 502.654} 502.654`}
-                            strokeDashoffset={`${-(((presentPct + absentPct) / 100) * 502.654)}`}
-                            transform="rotate(-90 100 100)"
-                          />
+                  {/* Pie Chart */}
+                  <div style={{ flex: '0 0 260px', background: 'rgba(255, 255, 255, 0.05)', borderRadius: '12px', padding: '1.2rem', border: '1px solid rgba(255, 255, 255, 0.1)', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                    <h4 style={{ margin: '0 0 0.8rem 0', color: '#ffffff', fontSize: '14px' }}>Distribution</h4>
+                    {totalStudents > 0 ? (
+                      <>
+                        <svg viewBox="0 0 200 200" style={{ width: '160px', height: '160px', marginBottom: '0.8rem' }}>
+                          <circle cx="100" cy="100" r="80" fill="none" stroke="#10b981" strokeWidth="20" strokeDasharray={`${(presentPct / 100) * 502.654} 502.654`} transform="rotate(-90 100 100)" />
+                          <circle cx="100" cy="100" r="80" fill="none" stroke="#dc2626" strokeWidth="20" strokeDasharray={`${(absentPct / 100) * 502.654} 502.654`} strokeDashoffset={`${-((presentPct / 100) * 502.654)}`} transform="rotate(-90 100 100)" />
+                          <circle cx="100" cy="100" r="80" fill="none" stroke="#f59e0b" strokeWidth="20" strokeDasharray={`${(leavePct / 100) * 502.654} 502.654`} strokeDashoffset={`${-(((presentPct + absentPct) / 100) * 502.654)}`} transform="rotate(-90 100 100)" />
                           <circle cx="100" cy="100" r="50" fill="rgba(255, 255, 255, 0.05)" />
                         </svg>
-                      ) : (
-                        <div style={{ fontSize: '14px', color: '#cbd5e1', textAlign: 'center' }}>No data available</div>
-                      )}
-
-                      {/* Legend */}
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', width: '100%', fontSize: '12px', color: '#cbd5e1' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                          <div style={{ width: '12px', height: '12px', borderRadius: '2px', background: '#10b981' }}></div>
-                          <span>Present: {presentPct}%</span>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', width: '100%', fontSize: '11px', color: '#cbd5e1' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                            <div style={{ width: '10px', height: '10px', borderRadius: '2px', background: '#10b981' }}></div>
+                            <span>Present: {presentPct}%</span>
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                            <div style={{ width: '10px', height: '10px', borderRadius: '2px', background: '#dc2626' }}></div>
+                            <span>Absent: {absentPct}%</span>
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                            <div style={{ width: '10px', height: '10px', borderRadius: '2px', background: '#f59e0b' }}></div>
+                            <span>Leave: {leavePct}%</span>
+                          </div>
                         </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                          <div style={{ width: '12px', height: '12px', borderRadius: '2px', background: '#dc2626' }}></div>
-                          <span>Absent: {absentPct}%</span>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                          <div style={{ width: '12px', height: '12px', borderRadius: '2px', background: '#f59e0b' }}></div>
-                          <span>Leave: {leavePct}%</span>
-                        </div>
-                      </div>
-                    </div>
+                      </>
+                    ) : (
+                      <div style={{ fontSize: '12px', color: '#cbd5e1', textAlign: 'center' }}>No data</div>
+                    )}
                   </div>
-
+                </div>
+                <div style={{ marginBottom: '1rem' }}>
                   {!reportProgram || !reportSemester || !reportSubject ? (
                     <div className="filter-requirement-message">
                       <p>Please select <strong>Program</strong>, <strong>Semester</strong>, and <strong>Subject</strong> to generate report</p>
                     </div>
                   ) : (
                     <>
-                      {(() => {
-                        let filteredAttendance = attendance.filter(record => {
-                          const matchesProgram = record.student?.program?.id?.toString() === reportProgram;
-                          const matchesSemester = record.student?.semester?.id?.toString() === reportSemester;
-                          const matchesSubject = record.subject?.id?.toString() === reportSubject;
-                          const matchesDate = reportStartDate ? record.date === reportStartDate : true;
-                          return matchesProgram && matchesSemester && matchesSubject && matchesDate;
-                        });
-
-                        return (
-                          <div style={{ marginTop: '2rem' }}>
-                            <h4 style={{ color: '#ffffff', marginBottom: '1rem' }}>Attendance Records ({filteredAttendance.length})</h4>
-                            {filteredAttendance.length > 0 ? (
-                              <div className="table-container">
-                                <table className="students-table">
-                                  <thead>
-                                    <tr>
-                                      <th>Student Name</th>
-                                      <th>Roll No</th>
-                                      <th>Program</th>
-                                      <th>Semester</th>
-                                      <th>Subject</th>
-                                      <th>Date</th>
-                                      <th>Status</th>
+                      {/* Student Details Tables by Status */}
+                      <div style={{ marginTop: '2rem' }}>
+                        <h4 style={{ color: '#ffffff', marginBottom: '1.5rem' }}>Student Attendance Details</h4>
+                        
+                        {/* Present Students Table */}
+                        <div style={{ marginBottom: '2rem' }}>
+                          <h5 style={{ color: '#10b981', marginBottom: '0.5rem', fontSize: '16px' }}>{isStudent ? 'Your Present Records' : `Present Students`} ({presentCount})</h5>
+                          {presentStudents.length > 0 ? (
+                            <div className="table-container">
+                              <table className="students-table">
+                                <thead>
+                                  <tr>
+                                    {!isStudent && <th>Student Name</th>}
+                                    {!isStudent && <th>Roll No</th>}
+                                    <th>Program</th>
+                                    <th>Semester</th>
+                                    <th>Subject</th>
+                                    <th>Date</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {presentStudents.map((record) => (
+                                    <tr key={record.id}>
+                                      {!isStudent && <td>{record.student?.name || 'N/A'}</td>}
+                                      {!isStudent && <td>{record.student?.rollNo || 'N/A'}</td>}
+                                      <td>{record.student?.program?.name || 'N/A'}</td>
+                                      <td>{record.student?.semester?.number || 'N/A'}</td>
+                                      <td>{record.subject?.name || 'N/A'}</td>
+                                      <td>{record.date || 'N/A'}</td>
                                     </tr>
-                                  </thead>
-                                  <tbody>
-                                    {filteredAttendance.map((record) => (
-                                      <tr key={record.id}>
-                                        <td>{record.student?.name || 'N/A'}</td>
-                                        <td>{record.student?.rollNo || 'N/A'}</td>
-                                        <td>{record.student?.program?.name || 'N/A'}</td>
-                                        <td>{record.student?.semester?.number || 'N/A'}</td>
-                                        <td>{record.subject?.name || 'N/A'}</td>
-                                        <td>{record.date || 'N/A'}</td>
-                                        <td>
-                                          <span className={`status-badge ${record.status === 'P' ? 'present' : record.status === 'A' ? 'absent' : 'leave'}`}>
-                                            {record.status === 'P' ? 'Present' : record.status === 'A' ? 'Absent' : record.status === 'L' ? 'Leave' : 'N/A'}
-                                          </span>
-                                        </td>
-                                      </tr>
-                                    ))}
-                                  </tbody>
-                                </table>
-                              </div>
-                            ) : (
-                              <p className="no-attendance" style={{ color: '#cbd5e1', textAlign: 'center', padding: '2rem' }}>No attendance records found for selected filters</p>
-                            )}
-                          </div>
-                        );
-                      })()}
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          ) : (
+                            <p style={{ color: '#cbd5e1', padding: '1rem' }}>{isStudent ? 'No present records found' : 'No present students found'}</p>
+                          )}
+                        </div>
+
+                        {/* Absent Students Table */}
+                        <div style={{ marginBottom: '2rem' }}>
+                          <h5 style={{ color: '#dc2626', marginBottom: '0.5rem', fontSize: '16px' }}>{isStudent ? 'Your Absent Records' : `Absent Students`} ({absentCount})</h5>
+                          {absentStudents.length > 0 ? (
+                            <div className="table-container">
+                              <table className="students-table">
+                                <thead>
+                                  <tr>
+                                    {!isStudent && <th>Student Name</th>}
+                                    {!isStudent && <th>Roll No</th>}
+                                    <th>Program</th>
+                                    <th>Semester</th>
+                                    <th>Subject</th>
+                                    <th>Date</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {absentStudents.map((record) => (
+                                    <tr key={record.id}>
+                                      {!isStudent && <td>{record.student?.name || 'N/A'}</td>}
+                                      {!isStudent && <td>{record.student?.rollNo || 'N/A'}</td>}
+                                      <td>{record.student?.program?.name || 'N/A'}</td>
+                                      <td>{record.student?.semester?.number || 'N/A'}</td>
+                                      <td>{record.subject?.name || 'N/A'}</td>
+                                      <td>{record.date || 'N/A'}</td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          ) : (
+                            <p style={{ color: '#cbd5e1', padding: '1rem' }}>{isStudent ? 'No absent records found' : 'No absent students found'}</p>
+                          )}
+                        </div>
+
+                        {/* Leave Students Table */}
+                        <div style={{ marginBottom: '2rem' }}>
+                          <h5 style={{ color: '#f59e0b', marginBottom: '0.5rem', fontSize: '16px' }}>{isStudent ? 'Your Leave Records' : `Students on Leave`} ({leaveCount})</h5>
+                          {leaveStudents.length > 0 ? (
+                            <div className="table-container">
+                              <table className="students-table">
+                                <thead>
+                                  <tr>
+                                    {!isStudent && <th>Student Name</th>}
+                                    {!isStudent && <th>Roll No</th>}
+                                    <th>Program</th>
+                                    <th>Semester</th>
+                                    <th>Subject</th>
+                                    <th>Date</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {leaveStudents.map((record) => (
+                                    <tr key={record.id}>
+                                      {!isStudent && <td>{record.student?.name || 'N/A'}</td>}
+                                      {!isStudent && <td>{record.student?.rollNo || 'N/A'}</td>}
+                                      <td>{record.student?.program?.name || 'N/A'}</td>
+                                      <td>{record.student?.semester?.number || 'N/A'}</td>
+                                      <td>{record.subject?.name || 'N/A'}</td>
+                                      <td>{record.date || 'N/A'}</td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          ) : (
+                            <p style={{ color: '#cbd5e1', padding: '1rem' }}>{isStudent ? 'No leave records found' : 'No students on leave found'}</p>
+                          )}
+                        </div>
+                      </div>
                     </>
                   )}
-
-                {(!reportProgram || !reportSemester || !reportSubject) && (
-                  <div className="filter-requirement-message">
-                    <p>Please select <strong>Program</strong>, <strong>Semester</strong>, and <strong>Subject</strong> to generate report</p>
-                  </div>
-                )}
+                </div>
               </>
             );
-          }()}
+          })()}
+        </div>
+      )}
+
+      {showFacultyForm && (
+        <div className="faculty-section">
+          {!isAddingFaculty ? (
+            <>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
+                <h3>All Faculties (Count: {faculties.length})</h3>
+                <button
+                  onClick={() => setIsAddingFaculty(true)}
+                  className="submit-button"
+                >
+                  Add New Faculty
+                </button>
+              </div>
+              {success && <div className="success-message">{success}</div>}
+              {faculties.length > 0 && (
+                <>
+                <div className="table-container" style={{ maxWidth: '700px', margin: '0 auto' }}>
+                  <table className="students-table">
+                    <thead>
+                      <tr>
+                        <th style={{ width: '10%' }}>Edit</th>
+                        <th style={{ width: '15%' }}>ID</th>
+                        <th style={{ width: '50%' }}>Name</th>
+                        <th style={{ width: '25%' }}>Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {faculties.slice((facultiesPage - 1) * itemsPerPage, facultiesPage * itemsPerPage).map((faculty) => (
+                        <tr key={faculty.id}>
+                          <td>
+                            <input
+                              type="checkbox"
+                              checked={editingFaculties[faculty.id] || false}
+                              onChange={(e) => handleFacultyCheckbox(faculty.id, e.target.checked)}
+                              className="edit-checkbox"
+                            />
+                          </td>
+                          <td>{faculty.id}</td>
+                          <td>
+                            {editingFaculties[faculty.id] ? (
+                              <input
+                                type="text"
+                                value={editFacultyData[faculty.id]?.name || ''}
+                                onChange={(e) => handleEditFacultyChange(faculty.id, e.target.value)}
+                                className="edit-input"
+                              />
+                            ) : (
+                              faculty.name
+                            )}
+                          </td>
+                          <td>
+                            {editingFaculties[faculty.id] && (
+                              <button
+                                onClick={() => handleUpdateFaculty(faculty.id)}
+                                disabled={loading}
+                                className="update-btn"
+                              >
+                                {loading ? 'Updating...' : 'Update'}
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <Pagination currentPage={facultiesPage} setCurrentPage={setFacultiesPage} totalItems={faculties.length} itemsPerPage={itemsPerPage} />
+                </>
+              )}
+            </>
+          ) : (
+            <div className="form-card" style={{ maxWidth: '600px', margin: '0 auto' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
+                <h3>Add Faculty Details</h3>
+                <button
+                  onClick={() => setIsAddingFaculty(false)}
+                  className="logout-button"
+                  style={{ padding: '5px 10px', fontSize: '12px' }}
+                >
+                  Cancel
+                </button>
+              </div>
+              <form onSubmit={handleFacultySubmit} className="faculty-form" style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
+                <div className="form-group">
+                  <input
+                    type="text"
+                    placeholder="Faculty Name"
+                    value={facultyData.name}
+                    onChange={(e) => setFacultyData({ ...facultyData, name: e.target.value })}
+                    className="form-input"
+                  />
+                </div>
+
+                {error && <div className="error-message">{error}</div>}
+                {success && <div className="success-message">{success}</div>}
+
+                <button type="submit" className="submit-button" disabled={loading}>
+                  {loading ? "Adding..." : "Add Faculty"}
+                </button>
+              </form>
+            </div>
+          )}
+        </div>
+      )}
+      {showBatchForm && (
+        <div className="batch-section">
+          {!isAddingBatch ? (
+            <>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
+                <h3>All Batches (Count: {batches.length})</h3>
+                <button
+                  onClick={() => setIsAddingBatch(true)}
+                  className="submit-button"
+                >
+                  Add New Batch
+                </button>
+              </div>
+              {success && <div className="success-message">{success}</div>}
+              {batches.length > 0 && (
+                <>
+                <div className="table-container" style={{ maxWidth: '700px', margin: '0 auto' }}>
+                  <table className="students-table">
+                    <thead>
+                      <tr>
+                        <th style={{ width: '10%' }}>Edit</th>
+                        <th style={{ width: '15%' }}>ID</th>
+                        <th style={{ width: '50%' }}>Name</th>
+                        <th style={{ width: '25%' }}>Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {batches.slice((batchesPage - 1) * itemsPerPage, batchesPage * itemsPerPage).map((batch) => (
+                        <tr key={batch.id}>
+                          <td>
+                            <input
+                              type="checkbox"
+                              checked={editingBatches[batch.id] || false}
+                              onChange={(e) => handleBatchCheckbox(batch.id, e.target.checked)}
+                              className="edit-checkbox"
+                            />
+                          </td>
+                          <td>{batch.id}</td>
+                          <td>
+                            {editingBatches[batch.id] ? (
+                              <input
+                                type="text"
+                                value={editBatchData[batch.id]?.name || ''}
+                                onChange={(e) => handleEditBatchChange(batch.id, e.target.value)}
+                                className="edit-input"
+                              />
+                            ) : (
+                              batch.name
+                            )}
+                          </td>
+                          <td>
+                            {editingBatches[batch.id] && (
+                              <button
+                                onClick={() => handleUpdateBatch(batch.id)}
+                                disabled={loading}
+                                className="update-btn"
+                              >
+                                {loading ? 'Updating...' : 'Update'}
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <Pagination currentPage={batchesPage} setCurrentPage={setBatchesPage} totalItems={batches.length} itemsPerPage={itemsPerPage} />
+                </>
+              )}
+            </>
+          ) : (
+            <div className="form-card" style={{ maxWidth: '600px', margin: '0 auto' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
+                <h3>Add Batch Details</h3>
+                <button
+                  onClick={() => setIsAddingBatch(false)}
+                  className="logout-button"
+                  style={{ padding: '5px 10px', fontSize: '12px' }}
+                >
+                  Cancel
+                </button>
+              </div>
+              <form onSubmit={handleBatchSubmit} className="batch-form" style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
+                <div className="form-group">
+                  <input
+                    type="text"
+                    placeholder="Batch Name"
+                    value={batchData.name}
+                    onChange={(e) => setBatchData({ ...batchData, name: e.target.value })}
+                    className="form-input"
+                  />
+                </div>
+
+                {error && <div className="error-message">{error}</div>}
+                {success && <div className="success-message">{success}</div>}
+
+                <button type="submit" className="submit-button" disabled={loading}>
+                  {loading ? "Adding..." : "Add Batch"}
+                </button>
+              </form>
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -3849,3 +4092,4 @@ const Dashboard = () => {
 };
 
 export default Dashboard;
+

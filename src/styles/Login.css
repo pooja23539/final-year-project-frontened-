@@ -62,10 +62,11 @@
 /* Button */
 .login-button {
   margin-top: 10px;
-  padding: 12px;
+
+  padding: 20px;
   border-radius: 8px;
   border: none;
-  background: #4f46e5;
+  background: #2c00ee;
   color: #ffffff;
   font-size: 15px;
   font-weight: 600;
@@ -75,4 +76,48 @@
 
 .login-button:hover {
   background: #4338ca;
+}
+
+.login-button:disabled {
+  background: #9ca3af;
+  cursor: not-allowed;
+}
+
+/* Cancel button */
+.cancel-btn {
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid #d1d5db;
+  background: #ffffff;
+  color: #374151;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: 0.3s;
+  flex: 1;
+}
+
+.cancel-btn:hover {
+  background: #f3f4f6;
+}
+
+/* General button styling */
+button {
+  flex: 1;
+}
+
+input {
+  width: 100%;
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid #d1d5db;
+  font-size: 14px;
+  outline: none;
+  transition: 0.3s;
+  box-sizing: border-box;
+}
+
+input:focus {
+  border-color: #6366f1;
+  box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.2);
 }

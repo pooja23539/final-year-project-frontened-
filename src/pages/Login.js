@@ -13,7 +13,7 @@ const Login = () => {
   const navigate = useNavigate();
   const { login } = useAuth();
 
-  const handleLogin = async (e) => {
+  const handleLogin = async (e, retryCount = 0) => {
     e.preventDefault();
     setError("");
 
@@ -24,20 +24,37 @@ const Login = () => {
 
     try {
       setLoading(true);
+      
+      const loginPayload = {
+        username: username.trim(),
+        password: password.trim(),
+      };
+      
+      console.log('Attempting login with:', { ...loginPayload, password: '***' });
+      console.log('Password length:', password.length);
 
-      const res = await api.post("/api/auth/login", {
-        username,
-        password,
-      });
+      const res = await api.post("/api/auth/login", loginPayload);
+      
+      console.log('Login successful:', { ...res.data, token: '***' });
 
       login({
         accessToken: res.data.token,
-        refreshToken: res.data.token, // Using same token for both since backend only returns one
+        refreshToken: res.data.token,
         role: res.data.role
       });
 
       navigate("/dashboard");
     } catch (err) {
+      console.error('Login error:', err.response?.data);
+      
+      // If it's an invalid credentials error and this is a first attempt, try once more after a delay
+      if (err.response?.status === 400 && retryCount === 0) {
+        setTimeout(() => {
+          handleLogin(e, 1);
+        }, 2000);
+        return;
+      }
+      
       setError(
         err.response?.data?.message ||
         "Invalid username or password"
@@ -78,6 +95,12 @@ const Login = () => {
           <button type="submit" className="login-button" disabled={loading}>
             {loading ? "Logging in..." : "Login"}
           </button>
+
+          <div style={{ marginTop: "15px", textAlign: "center" }}>
+            <a href="/forgot-password" style={{ color: "#3b82f6", textDecoration: "none", fontSize: "14px" }}>
+              Forgot Password?
+            </a>
+          </div>
         </form>
       </div>
     </div>
